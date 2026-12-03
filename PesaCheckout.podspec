@@ -16,7 +16,7 @@ Pod::Spec.new do |s|
   s.subspec 'UI' do |ui|
     ui.source_files = 'Sources/PesaCheckout/**/*.swift'
     ui.dependency 'PesaCheckout/Core'
-    ui.frameworks = 'UIKit', 'SwiftUI', 'SafariServices'
+    ui.frameworks = 'UIKit', 'SwiftUI', 'SafariServices', 'PassKit'
   end
 
   s.default_subspecs = 'UI'

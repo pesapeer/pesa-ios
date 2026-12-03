@@ -18,6 +18,18 @@ All notable changes to this project are documented here. The format follows
   stay and wrap it in `ClosureChallengePresenter`.
 
 ### Added
+- Apple Pay. `PesaCheckout.canPayWithApplePay(session:merchantId:)`,
+  `payWithApplePay(intentId:clientSecret:merchantId:email:from:)` and
+  `PesaApplePayButton`. Core: `PesaCheckoutClient.payWithWallet(...authorization:...)`
+  posts to `/c/{intent}/wallet`; `CheckoutSession.wallets` and `offers(_:)`;
+  `WalletAuthorization`. The old three-argument `payWithWallet` now throws
+  `walletUnavailable`.
+- `PesaCheckoutError.Code.walletCancelled` and `.walletUnavailable`, with
+  `PesaStrings.errorWalletCancelled` and `errorWalletUnavailable`.
+- Fraud signals. The SDK sends a random per-install device ID as `deviceId`
+  with each card and saved-card payment. The ID is kept in a file in
+  Application Support. `PesaCheckoutConfiguration.fraudSignals` (default
+  `true`) turns it off. See "Fraud signals" in README.md.
 - `PesaChallengePresenter` (`open(_:onCancelled:)`, `close()`),
   `ClosureChallengePresenter`, `challengeReturnPath(for:)`.
 - `PesaCheckoutError.Code.challengeCancelled` when the cardholder closes

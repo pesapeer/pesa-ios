@@ -48,6 +48,8 @@ extension PesaStrings {
         errorChallengeCancelled: "L’authentification bancaire a été annulée. Réessayez pour finaliser le paiement.",
         errorServer: "Le paiement n’a pas pu aboutir. Réessayez.",
         errorNotImplemented: "Les paiements par portefeuille ne sont pas encore disponibles.",
+        errorWalletCancelled: "Le paiement a été annulé.",
+        errorWalletUnavailable: "Apple Pay n’est pas disponible pour ce paiement. Payez par carte.",
         challengeLabel: "Vérification bancaire",
         challengeConnecting: "Connexion à votre banque…",
         challengeCancelQuestion: "Annuler ce paiement ?",

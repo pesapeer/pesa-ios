@@ -22,7 +22,9 @@ public final class PesaCheckout {
     public static var shared = PesaCheckout()
 
     public let client: PesaCheckoutClient
-    private let challenge: PesaChallengePresenter & ChallengeDismissing
+    let challenge: PesaChallengePresenter & ChallengeDismissing
+    /// True while an Apple Pay sheet or its payment is running.
+    var walletInFlight = false
 
     /// The in-app 3-D Secure page has a close button and no title, since
     /// the bank's page has its own heading; `challengeTitle` gives it one.

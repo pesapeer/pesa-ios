@@ -59,7 +59,9 @@ Layout:
 | `Sources/PesaCheckoutCore/Card.swift` | Card validation, `SecretBytes`. |
 | `Sources/PesaCheckoutCore/PesaStrings*.swift` | `PesaStrings`: language resolution, money format, error messages; one table per language. |
 | `Sources/PesaCheckoutCore/Models.swift` | Session, attempt, result, error. |
+| `Sources/PesaCheckoutCore/DeviceID.swift` | The per-install device ID sent as `deviceId`. Off with `fraudSignals: false`. |
 | `Sources/PesaCheckout/PesaCheckout.swift` | `PesaCheckout.shared`, the in-app and Safari challenge surfaces, universal link. |
+| `Sources/PesaCheckout/ApplePay.swift` | Apple Pay sheet, `payWithApplePay`, `PesaApplePayButton` (PassKit). |
 | `Sources/PesaCheckout/CardForm.swift` | SwiftUI form and state. |
 | `Sources/PesaCheckout/CardFormViewController.swift` | UIKit form. |
 | `Sources/PesaCheckout/SecureScreen.swift` | Screenshot and switcher protection. |

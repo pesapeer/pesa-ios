@@ -5,6 +5,81 @@ public enum WalletKind: String, Sendable {
     case googlePay = "google_pay"
 }
 
+/// What Apple Pay needs from the session: the merchant's country, the card
+/// networks and capabilities the Pesa account accepts.
+public struct ApplePayConfig: Decodable, Sendable, Equatable {
+    public var countryCode: String
+    /// `visa`, `masterCard`.
+    public var supportedNetworks: [String]
+    /// `3DS`.
+    public var merchantCapabilities: [String]
+
+    public init(countryCode: String, supportedNetworks: [String], merchantCapabilities: [String]) {
+        self.countryCode = countryCode
+        self.supportedNetworks = supportedNetworks
+        self.merchantCapabilities = merchantCapabilities
+    }
+
+    enum CodingKeys: String, CodingKey { case countryCode, supportedNetworks, merchantCapabilities }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        countryCode = try c.decodeIfPresent(String.self, forKey: .countryCode) ?? ""
+        supportedNetworks = try c.decodeIfPresent([String].self, forKey: .supportedNetworks) ?? []
+        merchantCapabilities = try c.decodeIfPresent([String].self, forKey: .merchantCapabilities) ?? []
+    }
+}
+
+/// The wallets the session can take. Google Pay is not read: it is not
+/// available on iOS.
+public struct CheckoutWallets: Decodable, Sendable, Equatable {
+    public var applePay: ApplePayConfig?
+
+    public init(applePay: ApplePayConfig? = nil) {
+        self.applePay = applePay
+    }
+
+    enum CodingKeys: String, CodingKey { case applePay }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        applePay = try? c.decodeIfPresent(ApplePayConfig.self, forKey: .applePay)
+    }
+}
+
+/// What the payer's wallet produced, ready for `payWithWallet`. `token` is
+/// secret: it is never printed.
+public struct WalletAuthorization: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    /// Base64 of the wallet's payment token (Apple: `PKPaymentToken.paymentData`).
+    public var token: String
+    /// The payer's name; the client collapses whitespace and cuts it to 26.
+    public var payerName: String
+    /// ISO 3166-1 alpha-2.
+    public var payerCountry: String
+    /// The card network, lowercased, such as `visa`.
+    public var cardBrand: String?
+    public var cardLast4: String?
+
+    public init(token: String, payerName: String, payerCountry: String, cardBrand: String? = nil, cardLast4: String? = nil) {
+        self.token = token
+        self.payerName = payerName
+        self.payerCountry = payerCountry
+        self.cardBrand = cardBrand
+        self.cardLast4 = cardLast4
+    }
+
+    public var description: String { "WalletAuthorization(\(cardBrand ?? "card") •••• \(cardLast4 ?? "????"))" }
+    public var debugDescription: String { description }
+
+    /// The last four digits of a wallet card's display name such as
+    /// "Visa 1111"; nil when it does not end in four digits.
+    public static func lastFour(inDisplayName name: String?) -> String? {
+        guard let name,
+              let range = name.range(of: #"(?<![0-9])[0-9]{4}\s*$"#, options: .regularExpression) else { return nil }
+        return name[range].trimmingCharacters(in: .whitespaces)
+    }
+}
+
 public struct CheckoutMerchant: Decodable, Equatable, Sendable {
     public var displayName: String
     public var logoUrl: String?
@@ -145,6 +220,16 @@ public struct CheckoutSession: Decodable, Equatable, Sendable {
     /// The tenant's language for this checkout: `en`, `fr`, `fr-CA`,
     /// `zh-Hans`, or nil.
     public var locale: String?
+    public var wallets: CheckoutWallets
+
+    /// True when the session lists `wallet` and carries what the SDK needs
+    /// to take it. Google Pay is never offered on iOS.
+    public func offers(_ wallet: WalletKind) -> Bool {
+        switch wallet {
+        case .applePay: return methods.contains(wallet.rawValue) && wallets.applePay != nil
+        case .googlePay: return false
+        }
+    }
 
     public var isOpen: Bool { state == "open" }
     public var isClosed: Bool { ["settled", "authorized", "expired", "cancelled"].contains(state) }
@@ -152,7 +237,7 @@ public struct CheckoutSession: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case intentId, state, amount, currency, description, descriptor, merchant, methods, needsEmail
         case returnUrl, cancelUrl, attempt, expiresAt
-        case canSaveCard, savedCards, savedCardSecurityCode, locale
+        case canSaveCard, savedCards, savedCardSecurityCode, locale, wallets
     }
 
     public init(from decoder: Decoder) throws {
@@ -175,6 +260,7 @@ public struct CheckoutSession: Decodable, Equatable, Sendable {
         savedCardSecurityCode = try c.decodeIfPresent(String.self, forKey: .savedCardSecurityCode)
             .flatMap(SavedCardSecurityCode.init(rawValue:)) ?? .never
         locale = try c.decodeIfPresent(String.self, forKey: .locale).nonEmpty
+        wallets = (try? c.decodeIfPresent(CheckoutWallets.self, forKey: .wallets)) ?? CheckoutWallets()
     }
 }
 
@@ -217,6 +303,8 @@ public struct PesaCheckoutError: Error, Equatable, Sendable, CustomStringConvert
         case challengeUnavailable = "challenge_unavailable"
         case challengeCancelled = "challenge_cancelled"
         case notImplemented = "not_implemented"
+        case walletCancelled = "wallet_cancelled"
+        case walletUnavailable = "wallet_unavailable"
     }
 
     public let code: Code

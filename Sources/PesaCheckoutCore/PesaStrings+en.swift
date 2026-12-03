@@ -47,6 +47,8 @@ extension PesaStrings {
         errorChallengeCancelled: "Bank authentication was cancelled. Try again to complete the payment.",
         errorServer: "The payment couldn’t be completed. Try again.",
         errorNotImplemented: "Wallet payments are not available yet.",
+        errorWalletCancelled: "Payment was cancelled.",
+        errorWalletUnavailable: "Apple Pay isn’t available for this payment. Pay with a card instead.",
         challengeLabel: "Bank verification",
         challengeConnecting: "Connecting to your bank…",
         challengeCancelQuestion: "Cancel this payment?",

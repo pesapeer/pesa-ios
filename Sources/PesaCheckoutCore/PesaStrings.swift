@@ -62,6 +62,8 @@ public struct PesaStrings: Equatable, Sendable {
     public var errorChallengeCancelled: String
     public var errorServer: String
     public var errorNotImplemented: String
+    public var errorWalletCancelled: String
+    public var errorWalletUnavailable: String
     /// What VoiceOver calls the in-app 3-D Secure page, which has no title
     /// of its own.
     public var challengeLabel: String
@@ -167,6 +169,8 @@ public struct PesaStrings: Equatable, Sendable {
         case .challengeUnavailable: return errorChallengeUnavailable
         case .challengeCancelled: return errorChallengeCancelled
         case .notImplemented: return errorNotImplemented
+        case .walletCancelled: return errorWalletCancelled
+        case .walletUnavailable: return errorWalletUnavailable
         }
     }
 }

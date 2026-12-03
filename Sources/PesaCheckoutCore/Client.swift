@@ -23,6 +23,10 @@ public struct PesaCheckoutConfiguration: Sendable {
     /// The language of error messages, such as `fr`. Nil follows the
     /// session's `locale`, then the device. See `PesaStrings.resolve`.
     public var locale: String?
+    /// Sends the install's random device ID with each payment, so that
+    /// Pesa's fraud checks can count the cards tried from one device. Set
+    /// false to send none. See "Fraud signals" in README.md.
+    public var fraudSignals: Bool
 
     public init(checkoutURL: URL = URL(string: "https://checkout.pesa.co")!,
                 pins: [String] = [],
@@ -30,7 +34,8 @@ public struct PesaCheckoutConfiguration: Sendable {
                 pollTries: Int = 60,
                 challengeCeiling: TimeInterval = 300,
                 requestTimeout: TimeInterval = 30,
-                locale: String? = nil) {
+                locale: String? = nil,
+                fraudSignals: Bool = true) {
         self.checkoutURL = checkoutURL
         self.pins = pins
         self.pollInterval = pollInterval
@@ -38,6 +43,7 @@ public struct PesaCheckoutConfiguration: Sendable {
         self.challengeCeiling = challengeCeiling
         self.requestTimeout = requestTimeout
         self.locale = locale
+        self.fraudSignals = fraudSignals
     }
 }
 
@@ -47,23 +53,28 @@ public final class PesaCheckoutClient: Sendable {
     private let transport: CheckoutTransport
     private let sleep: @Sendable (TimeInterval) async throws -> Void
     private let now: @Sendable () -> Date
+    private let deviceId: String?
 
     public init(configuration: PesaCheckoutConfiguration = .init()) {
         self.configuration = configuration
         self.transport = URLSessionTransport(configuration: configuration)
         self.sleep = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
         self.now = { Date() }
+        self.deviceId = configuration.fraudSignals ? DeviceID.load() : nil
     }
 
-    /// For tests: a transport of your own, and a clock that does not wait.
+    /// For tests: a transport of your own, a clock that does not wait, and
+    /// a device ID that is given, not read from disk.
     public init(configuration: PesaCheckoutConfiguration,
                 transport: CheckoutTransport,
                 sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { _ in },
-                now: @escaping @Sendable () -> Date = { Date() }) {
+                now: @escaping @Sendable () -> Date = { Date() },
+                deviceId: String? = nil) {
         self.configuration = configuration
         self.transport = transport
         self.sleep = sleep
         self.now = now
+        self.deviceId = configuration.fraudSignals ? deviceId : nil
     }
 
     /// Reads the intent as the checkout sees it.
@@ -97,6 +108,7 @@ public final class PesaCheckoutClient: Sendable {
         card.securityCode.withString { body["securityCode"] = $0 }
         if let email = email?.trimmingCharacters(in: .whitespaces), !email.isEmpty { body["email"] = email }
         if saveCard { body["saveCard"] = true }
+        if let deviceId { body["deviceId"] = deviceId }
         var req = try cardRequest(intentId: intentId, clientSecret: clientSecret, body: body)
         body.removeAll()
         let first: CheckoutSession = try await decode(send(req))
@@ -131,6 +143,7 @@ public final class PesaCheckoutClient: Sendable {
         if let securityCode, !securityCode.isEmpty { securityCode.withString { savedCard["securityCode"] = $0 } }
         var body: [String: Any] = ["clientSecret": clientSecret, "savedCard": savedCard]
         if let email = email?.trimmingCharacters(in: .whitespaces), !email.isEmpty { body["email"] = email }
+        if let deviceId { body["deviceId"] = deviceId }
         var req = try cardRequest(intentId: intentId, clientSecret: clientSecret, body: body)
         savedCard.removeAll()
         body.removeAll()
@@ -151,8 +164,9 @@ public final class PesaCheckoutClient: Sendable {
                                    email: email, challenge: ClosureChallengePresenter(openChallenge))
     }
 
-    private func cardRequest(intentId: String, clientSecret: String, body: [String: Any]) throws -> URLRequest {
-        var req = URLRequest(url: url(intentId, "/card"))
+    private func cardRequest(intentId: String, clientSecret: String, body: [String: Any],
+                             path: String = "/card") throws -> URLRequest {
+        var req = URLRequest(url: url(intentId, path))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -161,9 +175,50 @@ public final class PesaCheckoutClient: Sendable {
         return req
     }
 
-    /// Apple Pay. Phase 2: the PassKit token goes to `POST /c/{intent}/wallet`.
+    /// The pre-wallet form: it has no token to send, so it only fails.
     public func payWithWallet(intentId: String, clientSecret: String, wallet: WalletKind) async throws -> CheckoutResult {
-        throw PesaCheckoutError(.notImplemented, strings().errorNotImplemented)
+        throw PesaCheckoutError(.walletUnavailable, strings().errorWalletUnavailable)
+    }
+
+    /// Charges the payer's wallet token (`POST /c/{intent}/wallet`) and
+    /// follows it to an outcome, as `payWithCard` does, 3-D Secure included.
+    /// Only Apple Pay is available on iOS; `.googlePay` throws
+    /// `walletUnavailable`. The token is never logged.
+    public func payWithWallet(intentId: String,
+                              clientSecret: String,
+                              wallet: WalletKind,
+                              authorization: WalletAuthorization,
+                              email: String? = nil,
+                              challenge: PesaChallengePresenter) async throws -> CheckoutResult {
+        guard wallet == .applePay else {
+            throw PesaCheckoutError(.walletUnavailable, strings().errorWalletUnavailable)
+        }
+        var payer: [String: String] = [
+            "name": Self.payerName(authorization.payerName),
+            "country": authorization.payerCountry,
+        ]
+        if let email = email?.trimmingCharacters(in: .whitespaces), !email.isEmpty { payer["email"] = email }
+        var body: [String: Any] = [
+            "clientSecret": clientSecret,
+            "wallet": wallet.rawValue,
+            "token": authorization.token,
+            "payer": payer,
+        ]
+        if let brand = authorization.cardBrand.nonEmpty, let last4 = authorization.cardLast4.nonEmpty {
+            body["card"] = ["brand": brand, "last4": last4]
+        }
+        if let deviceId { body["deviceId"] = deviceId }
+        var req = try cardRequest(intentId: intentId, clientSecret: clientSecret, body: body, path: "/wallet")
+        body.removeAll()
+        let first: CheckoutSession = try await decode(send(req))
+        req.httpBody = nil
+        return try await follow(intentId: intentId, clientSecret: clientSecret, first: first, challenge: challenge)
+    }
+
+    /// The gateway wants 3 to 26 characters: whitespace collapsed, then cut.
+    static func payerName(_ name: String) -> String {
+        String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(26))
+            .trimmingCharacters(in: .whitespaces)
     }
 
     private func follow(intentId: String, clientSecret: String, first: CheckoutSession,

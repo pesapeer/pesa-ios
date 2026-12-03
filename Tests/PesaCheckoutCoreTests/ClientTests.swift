@@ -15,6 +15,7 @@ final class FakeEdge: CheckoutTransport, @unchecked Sendable {
     private(set) var requests: [URLRequest] = []
     private(set) var bodies: [[String: Any]] = []
     var card: [Step] = []
+    var wallet: [Step] = []
     var sessions: [Step] = []
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -22,7 +23,13 @@ final class FakeEdge: CheckoutTransport, @unchecked Sendable {
         requests.append(request)
         let path = request.url!.path
         let step: Step
-        if path.hasSuffix("/card") {
+        if path.hasSuffix("/wallet") {
+            if let body = request.httpBody, let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                bodies.append(j)
+            }
+            guard !wallet.isEmpty else { throw URLError(.badServerResponse) }
+            step = wallet.removeFirst()
+        } else if path.hasSuffix("/card") {
             if let body = request.httpBody, let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                 bodies.append(j)
             }
@@ -278,15 +285,6 @@ final class ClientTests: XCTestCase {
         } catch { XCTFail("\(error)") }
     }
 
-    func testWalletIsNotImplementedYet() async {
-        do {
-            _ = try await client(FakeEdge()).payWithWallet(intentId: "int_1", clientSecret: "sec", wallet: .applePay)
-            XCTFail("expected error")
-        } catch let e as PesaCheckoutError {
-            XCTAssertEqual(e.code, .notImplemented)
-        } catch { XCTFail("\(error)") }
-    }
-
     func testSessionDecodesSavedCards() async throws {
         let edge = FakeEdge()
         let extra = #", "canSaveCard": true, "savedCardSecurityCode": "required", "savedCards": [{"token": "tok_secret_1", "brand": "visa", "last4": "4242", "expiry": "12/2028", "holderName": "A Payer"}]"#
@@ -325,6 +323,27 @@ final class ClientTests: XCTestCase {
         let s = try await client(edge).session(intentId: "int_1", clientSecret: "sec")
         XCTAssertEqual(s.savedCardSecurityCode, .optional)
         XCTAssertEqual(s.savedCards.map(\.cardBrand), [.mastercard, .amex, .unionpay])
+    }
+
+    func testDeviceIdIsSentWithACardAndASavedCard() async throws {
+        let edge = FakeEdge()
+        edge.card = [.init(status: 202, body: session(state: "settled", attempt: attempt("captured"))),
+                     .init(status: 202, body: session(state: "settled", attempt: attempt("captured")))]
+        let c = PesaCheckoutClient(configuration: .init(checkoutURL: URL(string: "https://checkout.test")!),
+                                   transport: edge, deviceId: "install-1")
+        _ = try await c.payWithCard(intentId: "int_1", clientSecret: "sec", card: visa()) { _ in true }
+        _ = try await c.payWithSavedCard(intentId: "int_1", clientSecret: "sec", token: "tok") { _ in true }
+        XCTAssertEqual(edge.bodies[0]["deviceId"] as? String, "install-1")
+        XCTAssertEqual(edge.bodies[1]["deviceId"] as? String, "install-1")
+    }
+
+    func testDeviceIdIsNotSentWhenFraudSignalsAreOff() async throws {
+        let edge = FakeEdge()
+        edge.card = [.init(status: 202, body: session(state: "settled", attempt: attempt("captured")))]
+        let c = PesaCheckoutClient(configuration: .init(checkoutURL: URL(string: "https://checkout.test")!, fraudSignals: false),
+                                   transport: edge, deviceId: "install-1")
+        _ = try await c.payWithCard(intentId: "int_1", clientSecret: "sec", card: visa()) { _ in true }
+        XCTAssertNil(edge.bodies[0]["deviceId"])
     }
 
     func testSaveCardIsLeftOutByDefault() async throws {

@@ -193,6 +193,41 @@ Rules:
 - The 3-D Secure challenge and the result are the same as for a typed
   card.
 
+## Apple Pay
+
+The session lists Apple Pay in `methods` and `wallets.applePay` when the
+merchant offers it. You need an Apple merchant ID (`merchant.…`) and the
+Apple Pay capability in your app.
+
+```swift
+if PesaCheckout.shared.canPayWithApplePay(session: session, merchantId: merchantId) {
+    PesaApplePayButton {
+        Task {
+            do {
+                let result = try await PesaCheckout.shared.payWithApplePay(
+                    intentId: intentId, clientSecret: secret, merchantId: merchantId)
+                // Show result.isSuccess, result.failureReason.
+            } catch let e as PesaCheckoutError where e.code == .walletCancelled {
+                // The payer closed the sheet. Nothing was sent.
+            }
+        }
+    }
+    .frame(height: 48)
+}
+```
+
+- The sheet asks for the payer's name and billing address. The SDK sends
+  the Apple Pay token, the name (up to 26 characters), the country and the
+  card brand and last four digits to the checkout service.
+- The sheet closes when the payer authorises, before the charge. Show your
+  own progress, then the outcome. 3-D Secure and the result are the same as
+  for a typed card.
+- `walletCancelled`: the payer closed the sheet. `walletUnavailable`: the
+  session does not offer Apple Pay, the sheet could not open, or another
+  Apple Pay payment is running.
+- Google Pay is not available on iOS.
+- Do not log or keep the token.
+
 ## Language
 
 The SDK ships four languages: `en`, `fr`, `fr-CA` and `zh-Hans`. The
@@ -260,6 +295,8 @@ English sentence for support.
 | `pinMismatch` | The server key did not match a pin. The SDK sent no request. |
 | `challengeUnavailable` | The 3-D Secure page could not open. |
 | `challengeCancelled` | The customer closed the 3-D Secure page before it finished. |
+| `walletCancelled` | The payer closed the Apple Pay sheet. Nothing was sent. |
+| `walletUnavailable` | Apple Pay is not offered for this payment, cannot open, or is already running. |
 
 ## Universal link for the 3-D Secure return
 
@@ -312,6 +349,22 @@ Rules:
 - The SDK logs nothing. `PesaCheckoutError` carries the gateway message
   only. Never the request.
 - Keep your own code away from `PesaCardFormState.number`.
+
+## Fraud signals
+
+- The SDK sends a device ID with each card payment. Pesa's fraud checks use
+  it to count the cards tried from one device.
+- The ID is a random UUID. The SDK makes it at the first payment and keeps
+  it in a file in the app's Application Support directory.
+- The ID names this install of the app. It is not the hardware ID or the
+  advertising ID. It is not used to track the customer across apps.
+  Removing the app removes it.
+- To send no device ID, set `fraudSignals: false`:
+  `PesaCheckout.configure(.init(pins: pins, fraudSignals: false))`.
+  Pesa then has less data to stop card testing in your app.
+- In App Store Connect, declare this under App Privacy as
+  Identifiers > Device ID, used for App Functionality (fraud prevention),
+  not used for tracking. Check this against Apple's current rules.
 
 ## Build and test
 

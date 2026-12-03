@@ -48,6 +48,8 @@ extension PesaStrings {
         errorChallengeCancelled: "银行验证已取消，请重试以完成付款。",
         errorServer: "无法完成付款，请重试。",
         errorNotImplemented: "暂不支持钱包支付。",
+        errorWalletCancelled: "支付已取消。",
+        errorWalletUnavailable: "此笔付款无法使用 Apple Pay，请改用银行卡支付。",
         challengeLabel: "银行验证",
         challengeConnecting: "正在连接您的银行…",
         challengeCancelQuestion: "取消此次付款？",
